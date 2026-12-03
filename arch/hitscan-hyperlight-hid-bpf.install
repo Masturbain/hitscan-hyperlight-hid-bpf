@@ -11,8 +11,16 @@ _detach_devices() {
 	done
 }
 
+_trigger_input() {
+	udevadm trigger -c change -s input \
+		--attr-match="id/vendor=3770" \
+		--attr-match="id/product=0200" >/dev/null 2>&1 || true
+	udevadm settle >/dev/null 2>&1 || true
+}
+
 _trigger_devices() {
 	local m
+	_trigger_input
 	for m in "${_modaliases[@]}"; do
 		udevadm trigger -c add -s hid --property-match="MODALIAS=$m" >/dev/null 2>&1 || true
 	done
@@ -35,4 +43,5 @@ pre_remove() {
 
 post_remove() {
 	udevadm control --reload >/dev/null 2>&1 || true
+	_trigger_input
 }

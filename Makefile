@@ -45,31 +45,34 @@ $(OBJ): $(UNSTRIP)
 		cp $< $@ && $(LLVM_STRIP) -g $@; \
 	fi
 
-# Attach to any currently plugged-in Hitscan Hyperlight (cable or dongle).
+# Attach to any currently plugged-in Hitscan USB Receiver (3770:0200).
 # Non-persistent across unplug/reboot.
 test: $(OBJ)
 	@found=0; \
-	for dev in /sys/bus/hid/devices/0003:3770:0100.* /sys/bus/hid/devices/0003:3770:0200.*; do \
+	for dev in /sys/bus/hid/devices/0003:3770:0200.*; do \
 		[ -e "$$dev" ] || continue; \
 		found=1; \
 		echo "probing $$dev"; \
 		sudo $(UDEV_HID_BPF) --verbose add "$$dev" "$(abspath $(OBJ))" || true; \
 	done; \
 	if [ "$$found" -eq 0 ]; then \
-		echo "No Hitscan Hyperlight found under /sys/bus/hid/devices/"; \
+		echo "No Hitscan USB Receiver (3770:0200) found under /sys/bus/hid/devices/"; \
 		exit 1; \
 	fi
 	@sleep 2; ls -d /sys/class/power_supply/hid-*battery* 2>/dev/null || echo "No HID battery power_supply found yet"
 
 install: $(OBJ)
-	sudo $(UDEV_HID_BPF) install --force "$(abspath $(OBJ))"
+	sudo $(MAKE) PREFIX=$(PREFIX) install-package
+	-sudo rm -f /etc/udev-hid-bpf/$(NAME).bpf.o /etc/udev/rules.d/*$(NAME)*.rules
 	sudo udevadm control --reload
-	@echo "Installed $(NAME).bpf.o."
-	@echo "Re-plug the mouse/dongle or run: sudo udevadm trigger -c add -s hid"
+	@echo "Installed $(NAME).bpf.o and udev rules."
+	@echo "Re-plug the receiver or run: sudo udevadm trigger -c change -s input && sudo udevadm trigger -c add -s hid"
 
 # Staged installation for distro packages (e.g. Arch PKGBUILD).
 install-package: $(OBJ)
 	install -Dm644 $(OBJ) "$(DESTDIR)$(PREFIX)/lib/firmware/hid/bpf/$(NAME).bpf.o"
+	install -Dm755 udev/hitscan-hyperlight-hid-bpf \
+		"$(DESTDIR)$(PREFIX)/lib/udev/hitscan-hyperlight-hid-bpf"
 	install -Dm644 udev/82-hid-bpf-hitscan-hyperlight.rules \
 		"$(DESTDIR)$(PREFIX)/lib/udev/rules.d/82-hid-bpf-hitscan-hyperlight.rules"
 	install -Dm644 README.md \
@@ -87,7 +90,14 @@ install-headless-quirk:
 	@echo "Installed $(MODPROBE_DST). Reload usbhid or reboot to apply."
 
 uninstall:
-	-sudo rm -f /etc/udev-hid-bpf/$(NAME).bpf.o /etc/udev/rules.d/*$(NAME)*.rules
+	-for dev in /sys/bus/hid/devices/0003:3770:0100.* /sys/bus/hid/devices/0003:3770:0200.*; do \
+		[ -e "$$dev" ] && sudo $(UDEV_HID_BPF) remove "$$dev" >/dev/null 2>&1 || true; \
+	done
+	-sudo rm -f $(PREFIX)/lib/firmware/hid/bpf/$(NAME).bpf.o \
+		$(PREFIX)/lib/udev/hitscan-hyperlight-hid-bpf \
+		$(PREFIX)/lib/udev/rules.d/82-hid-bpf-hitscan-hyperlight.rules \
+		/etc/udev-hid-bpf/$(NAME).bpf.o \
+		/etc/udev/rules.d/*$(NAME)*.rules
 	-sudo rm -f $(MODPROBE_DST)
 	sudo udevadm control --reload
 

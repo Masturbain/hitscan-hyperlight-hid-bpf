@@ -11,12 +11,24 @@ kernel module, no DKMS, and no userspace polling daemon are required.
 Based on the USB HID protocol reverse-engineered in
 [sopparus/hitscan-battery](https://github.com/sopparus/hitscan-battery).
 
-## Supported Modes
+## Supported Devices
 
-| Mode | USB VID:PID |
-|---|---|
-| Wired / cable | `3770:0100` |
-| 2.4 GHz wireless receiver | `3770:0200` |
+| Device | USB VID:PID | Role |
+|---|---|---|
+| 2.4 GHz wireless receiver | `3770:0200` | Sole battery `power_supply` (reports real battery percentage) |
+| Wired / cable USB interface | `3770:0100` | Charging indicator only (never exposes a second battery or battery level) |
+
+When the USB cable (`3770:0100`) is plugged in, the udev helper signals the
+wireless receiver's BPF program in-kernel to flip its `power_supply` status to
+`Charging` while keeping the receiver's own battery percentage — never creating
+a second device or swapping to `3770:0100`'s inflated reading. Unplugging the
+cable flips the receiver's status back to `Discharging`.
+
+The udev rules also set `ID_INPUT_MOUSE=1` and clear `ID_INPUT_KEYBOARD` on all
+parent `input*` nodes of `3770:0200` (including interface 0's macro-key
+interface, while leaving `event*` / `libinput` untouched) so UPower and desktop
+environments identify the device as a **mouse** with a mouse icon instead of a
+keyboard.
 
 ## How It Works
 
@@ -33,11 +45,12 @@ mouse). Interface 1 (the vendor interface) communicates with 17-byte Report ID
   - Byte 7: charging flag (`0x00` = discharging, `0x01` = charging)
   - Byte 16: checksum `(0x55 - sum(bytes[0..15])) & 0xFF`
 
-The BPF program (`bpf/0010-Hitscan__Hyperlight.bpf.c`) operates in three stages:
+The BPF program (`bpf/0010-Hitscan__Hyperlight.bpf.c`) operates in four stages:
 
 1. **`probe()`**: Copies the device's raw report descriptor and walks its HID
    items, matching only the vendor interface (Vendor Usage Page `>= 0xFF00` and
-   Report ID `0x08`) while leaving the keyboard and mouse interfaces untouched.
+   Report ID `0x08`) on the wireless receiver (`3770:0200`) while leaving the
+   keyboard, mouse, and wired (`3770:0100`) interfaces untouched.
 2. **`hitscan_fix_rdesc()` (`hid_rdesc_fixup`)**: Appends a synthetic 63-byte
    Consumer Control / Battery System collection (Report ID `0xF2`) exposing
    `Absolute State of Charge` (`0..100 %`) and `Charging` (`0..1`), wrapped in a
@@ -48,9 +61,15 @@ The BPF program (`bpf/0010-Hitscan__Hyperlight.bpf.c`) operates in three stages:
    initial delay, 5 s retry until the first reply arrives, then every 30 s).
 3. **`hitscan_device_event()` (`hid_device_event`)**: Validates incoming 17-byte
    `0x08`/`0x04` replies (checksum, payload length, value bounds), injects a
-   3-byte synthetic `0xF2` report via `hid_bpf_try_input_report()`, and restores
-   the original 17-byte `0x08` frame so `hidraw` userspace tools (such as
+   3-byte synthetic `0xF2` report via `hid_bpf_try_input_report()` (preserving
+   the charging flag whenever `3770:0100` is connected), and restores the
+   original 17-byte `0x08` frame so `hidraw` userspace tools (such as
    `hitscan-battery`) keep working without interference.
+4. **`hitscan_hw_output_report()` (`hid_hw_output_report`)**: Intercepts
+   synthetic 3-byte `[0xF2, 0|1, 0x5A]` charging-state signals written by the
+   udev helper when `3770:0100` connects or disconnects, immediately flipping
+   the receiver's `Charging` / `Discharging` state while keeping the receiver's
+   own battery percentage and never forwarding Report ID `0xF2` to USB.
 
 ## Requirements
 
@@ -66,7 +85,7 @@ Download and install the `.pkg.tar.zst` package from the
 [latest GitHub Release](https://github.com/Masturbain/hitscan-hyperlight-hid-bpf/releases/latest):
 
 ```sh
-sudo pacman -U https://github.com/Masturbain/hitscan-hyperlight-hid-bpf/releases/latest/download/hitscan-hyperlight-hid-bpf-0.1.0-1-any.pkg.tar.zst
+sudo pacman -U https://github.com/Masturbain/hitscan-hyperlight-hid-bpf/releases/latest/download/hitscan-hyperlight-hid-bpf-0.2.0-1-any.pkg.tar.zst
 ```
 
 Pacman automatically installs `udev-hid-bpf` if needed, installs the BPF object

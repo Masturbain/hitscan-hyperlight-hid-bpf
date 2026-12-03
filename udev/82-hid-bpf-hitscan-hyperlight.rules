@@ -1,13 +1,29 @@
 # Hitscan Hyperlight HID-BPF battery driver
+
+# Tell UPower that the 2.4 GHz wireless receiver (3770:0200) is a mouse so
+# desktop environments display a mouse icon instead of keyboard. UPower scans
+# all parent input* siblings under the USB device (ignoring event*), and ranks
+# ID_INPUT_KEYBOARD above ID_INPUT_MOUSE — so clear ID_INPUT_KEYBOARD and set
+# ID_INPUT_MOUSE on all parent input* nodes of 3770:0200 (including interface 0,
+# the mouse's macro-key HID interface) while leaving event* / libinput untouched.
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="input*", \
+  ATTR{id/bustype}=="0003", ATTR{id/vendor}=="3770", ATTR{id/product}=="0200", \
+  ENV{ID_INPUT_KEYBOARD}="", ENV{ID_INPUT_MOUSE}="1"
+
 ACTION!="add|remove", GOTO="hitscan_hid_bpf_end"
 SUBSYSTEM!="hid", GOTO="hitscan_hid_bpf_end"
 
-# Wired / cable mode (3770:0100)
-ACTION=="add", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000100", RUN{program}+="/usr/bin/udev-hid-bpf add $sys$devpath /usr/lib/firmware/hid/bpf/0010-Hitscan__Hyperlight.bpf.o"
-ACTION=="remove", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000100", RUN{program}+="/usr/bin/udev-hid-bpf remove $sys$devpath"
+# 2.4 GHz wireless receiver (3770:0200) — sole battery device
+ACTION=="add", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000200", \
+  RUN{program}+="/usr/lib/udev/hitscan-hyperlight-hid-bpf add $sys$devpath"
+ACTION=="remove", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000200", \
+  RUN{program}+="/usr/lib/udev/hitscan-hyperlight-hid-bpf remove $sys$devpath"
 
-# 2.4 GHz wireless receiver (3770:0200)
-ACTION=="add", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000200", RUN{program}+="/usr/bin/udev-hid-bpf add $sys$devpath /usr/lib/firmware/hid/bpf/0010-Hitscan__Hyperlight.bpf.o"
-ACTION=="remove", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000200", RUN{program}+="/usr/bin/udev-hid-bpf remove $sys$devpath"
+# Wired / cable mode (3770:0100) — never attached as a separate battery device;
+# its presence only toggles the charging indicator on the wireless receiver.
+ACTION=="add", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000100", \
+  RUN{program}+="/usr/lib/udev/hitscan-hyperlight-hid-bpf charging-on $sys$devpath"
+ACTION=="remove", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000100", \
+  RUN{program}+="/usr/lib/udev/hitscan-hyperlight-hid-bpf charging-off $sys$devpath"
 
 LABEL="hitscan_hid_bpf_end"

@@ -1,0 +1,99 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Udev helper for the Hitscan Hyperlight HID-BPF battery driver.
+#
+# The 2.4 GHz wireless receiver (3770:0200) is the sole battery device and
+# always supplies the battery percentage. The wired USB interface (3770:0100)
+# is never attached as a battery device; its presence only signals charging
+# state to the receiver's BPF driver via a synthetic 3-byte Report ID 0xF2
+# output report ([0xF2, 0|1, 0x5A]) intercepted in-kernel.
+
+set -eu
+
+PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+ACTION="${1:-}"
+DEVPATH="${2:-}"
+BPF_OBJ="${3:-/usr/lib/firmware/hid/bpf/0010-Hitscan__Hyperlight.bpf.o}"
+UDEV_HID_BPF="$(command -v udev-hid-bpf 2>/dev/null || echo /usr/bin/udev-hid-bpf)"
+LOCKFILE="/run/hitscan-hyperlight-hid-bpf.lock"
+
+[ -n "$ACTION" ] && [ -n "$DEVPATH" ] || exit 0
+[ -x "$UDEV_HID_BPF" ] || exit 0
+
+has_wired() {
+	for d in /sys/bus/hid/devices/0003:3770:0100.*; do
+		[ -d "$d" ] && return 0
+	done
+	return 1
+}
+
+has_battery() {
+	for p in "$1"/power_supply/hid-*; do
+		[ -d "$p" ] && return 0
+	done
+	return 1
+}
+
+signal_receiver() {
+	dev="$1"
+	state="$2"
+
+	for hr in "$dev"/hidraw/hidraw*; do
+		[ -e "$hr" ] || continue
+		hrdev="/dev/${hr##*/}"
+		[ -c "$hrdev" ] || continue
+		if [ "$state" = "1" ]; then
+			printf '\362\001\132' > "$hrdev" 2>/dev/null || true
+		else
+			printf '\362\000\132' > "$hrdev" 2>/dev/null || true
+		fi
+	done
+}
+
+signal_all_receivers() {
+	state="$1"
+
+	for d in /sys/bus/hid/devices/0003:3770:0200.*; do
+		[ -d "$d" ] || continue
+		if has_battery "$d"; then
+			signal_receiver "$d" "$state"
+		fi
+	done
+}
+
+run_locked() {
+	case "$ACTION" in
+		add)
+			if ! has_battery "$DEVPATH"; then
+				"$UDEV_HID_BPF" add "$DEVPATH" "$BPF_OBJ" >/dev/null 2>&1 || true
+			fi
+			if has_battery "$DEVPATH"; then
+				if has_wired; then
+					signal_receiver "$DEVPATH" 1
+				else
+					signal_receiver "$DEVPATH" 0
+				fi
+			fi
+			;;
+		remove)
+			"$UDEV_HID_BPF" remove "$DEVPATH" >/dev/null 2>&1 || true
+			;;
+		charging-on)
+			signal_all_receivers 1
+			;;
+		charging-off)
+			if ! has_wired; then
+				signal_all_receivers 0
+			fi
+			;;
+	esac
+}
+
+if command -v flock >/dev/null 2>&1; then
+	exec 9>"$LOCKFILE"
+	flock -w 10 9 || true
+fi
+
+run_locked

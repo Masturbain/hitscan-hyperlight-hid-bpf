@@ -276,6 +276,7 @@ def read_elf64_sections(obj_path: str) -> dict:
 def test_bpf_elf(obj_path: str):
     sections = read_elf64_sections(obj_path)
     for sec in ("struct_ops/hid_rdesc_fixup", "struct_ops/hid_device_event",
+                "struct_ops/hid_hw_output_report",
                 "syscall", ".struct_ops.link", ".hid_bpf_config", ".maps",
                 ".BTF", "license"):
         assert sec in sections, f"missing expected ELF section {sec}"
@@ -359,7 +360,6 @@ def test_bpf_elf(obj_path: str):
         ))
 
     expected_devices = [
-        (3, 1, 0x3770, 0x0100),
         (3, 1, 0x3770, 0x0200),
     ]
     assert found_devices == expected_devices, f"unexpected HID_BPF_CONFIG devices: {found_devices}"

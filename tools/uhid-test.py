@@ -293,8 +293,22 @@ def main() -> int:
         prof += bytes([checksum(prof)])
         check("profile cmd 0x08 (ignored)", prof, 0, "Discharging")
 
-        # 5. Verify hidraw still receives the untouched 17-byte 0x08 frame
+        # 5. Verify synthetic hidraw charging-state signal ([0xF2, 0|1, 0x5A])
         hidraw_path = find_hidraw(vendor_dev)
+        hw_fd = os.open(hidraw_path, os.O_WRONLY)
+        try:
+            check("40% discharging baseline", build_battery_reply(40, 0), 40, "Discharging")
+            os.write(hw_fd, bytes([0xF2, 0x01, 0x5A]))
+            time.sleep(0.2)
+            check("wired charging-on signal (keeps 40%)", None, 40, "Charging")
+            check("poll reply 45%/0 stays Charging", build_battery_reply(45, 0), 45, "Charging")
+            os.write(hw_fd, bytes([0xF2, 0x00, 0x5A]))
+            time.sleep(0.2)
+            check("wired charging-off signal (keeps 45%)", None, 45, "Discharging")
+        finally:
+            os.close(hw_fd)
+
+        # 6. Verify hidraw still receives the untouched 17-byte 0x08 frame
         hfd = os.open(hidraw_path, os.O_RDONLY | os.O_NONBLOCK)
         try:
             test_frame = build_battery_reply(65, 1)

@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKGNAME="hitscan-hyperlight-hid-bpf"
-PKGVER="${PKGVER:-0.1.0}"
+PKGVER="${PKGVER:-0.2.0}"
 PKGREL="${PKGREL:-1}"
 ARCH="any"
 URL="https://github.com/Masturbain/hitscan-hyperlight-hid-bpf"

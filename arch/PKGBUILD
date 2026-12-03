@@ -1,7 +1,7 @@
 # Maintainer: Masturbain <125772723+Masturbain@users.noreply.github.com>
 
 pkgname=hitscan-hyperlight-hid-bpf
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="HID-BPF battery driver for the Hitscan Hyperlight gaming mouse"
 arch=('any')

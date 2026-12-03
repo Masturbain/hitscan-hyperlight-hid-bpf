@@ -9,8 +9,9 @@
  * Protocol documented by https://github.com/sopparus/hitscan-battery:
  *
  *   USB IDs:
- *     3770:0100 - wired / cable mode
- *     3770:0200 - 2.4 GHz wireless receiver
+ *     3770:0200 - 2.4 GHz wireless receiver (exposes battery level)
+ *     3770:0100 - wired / cable mode (presence indicates charging only; never
+ *                 attached as a separate battery device)
  *
  *   Vendor interface (interface 1) uses 17-byte Report ID 0x08 frames:
  *     byte 0      : 0x08 (report ID)
@@ -29,7 +30,8 @@
  *
  * How this driver works:
  *   1. probe() walks the HID report descriptor items and binds only to the
- *      vendor interface (Usage Page >= 0xFF00 and Report ID 0x08).
+ *      vendor interface (Usage Page >= 0xFF00 and Report ID 0x08) on the
+ *      wireless receiver (3770:0200).
  *   2. hid_rdesc_fixup appends a synthetic Consumer Control / Battery System
  *      collection (Report ID 0xF2) so hid-input creates a power_supply while
  *      keeping all original vendor reports intact.  It also arms an in-kernel
@@ -39,6 +41,11 @@
  *      synthetic 3-byte Report ID 0xF2 event via hid_bpf_try_input_report(),
  *      and restores the original 17-byte 0x08 frame so hidraw userspace tools
  *      continue to work untouched.
+ *   4. hid_hw_output_report intercepts synthetic 3-byte Report ID 0xF2
+ *      charging-state signals ([0xF2, 0|1, 0x5A]) sent by the udev helper
+ *      when the wired USB interface (3770:0100) is plugged/unplugged, updating
+ *      only the charging flag on the receiver's power_supply without ever
+ *      touching the hardware or replacing the receiver's battery percentage.
  *
  * Requires Linux 6.11+ (struct_ops HID-BPF, bpf_wq, hid_bpf_try_input_report).
  */
@@ -66,6 +73,9 @@
 #define BATTERY_REPORT_ID		0xF2
 #define BATTERY_REPORT_LEN		3	/* [0]=0xF2, [1]=level, [2]=charging */
 
+/* Synthetic hidraw output signal from udev when 3770:0100 connects/disconnects */
+#define CHARGING_SIGNAL_MAGIC		0x5A	/* [0]=0xF2, [1]=0|1, [2]=0x5A */
+
 /* Polling intervals */
 #define NSEC_PER_MSEC			1000000ULL
 #define INITIAL_POLL_DELAY_NS		(1500ULL * NSEC_PER_MSEC)
@@ -73,7 +83,6 @@
 #define NORMAL_POLL_INTERVAL_NS		(30000ULL * NSEC_PER_MSEC)
 
 HID_BPF_CONFIG(
-	HID_DEVICE(BUS_USB, HID_GROUP_GENERIC, VID_HITSCAN, PID_HYPERLIGHT_USB),
 	HID_DEVICE(BUS_USB, HID_GROUP_GENERIC, VID_HITSCAN, PID_HYPERLIGHT_DONGLE)
 );
 
@@ -147,6 +156,9 @@ struct {
 } poll_map SEC(".maps");
 
 static __u8 has_battery_reading;
+static __u8 last_level;
+static __u8 last_hw_charging;
+static __u8 wired_charging;
 
 static int poll_wq_cb(void *map, int *key, void *value)
 {
@@ -285,6 +297,9 @@ int BPF_PROG(hitscan_device_event, struct hid_bpf_ctx *hctx,
 	if (level > 100 || charging > 1)
 		return 0;
 
+	last_level = level;
+	last_hw_charging = charging;
+
 	/*
 	 * Save the hardware frame before injecting the synthetic battery
 	 * report: hid_bpf_try_input_report() re-enters
@@ -295,7 +310,7 @@ int BPF_PROG(hitscan_device_event, struct hid_bpf_ctx *hctx,
 
 	bat_report[0] = BATTERY_REPORT_ID;
 	bat_report[1] = level;
-	bat_report[2] = charging;
+	bat_report[2] = wired_charging ? 1 : charging;
 
 	if (hid_bpf_try_input_report(hctx, HID_INPUT_REPORT,
 				     bat_report, sizeof(bat_report)) == 0)
@@ -309,9 +324,47 @@ int BPF_PROG(hitscan_device_event, struct hid_bpf_ctx *hctx,
 	return 0;
 }
 
+SEC(HID_BPF_HW_OUTPUT_REPORT)
+int BPF_PROG(hitscan_hw_output_report, struct hid_bpf_ctx *hctx, __u64 source)
+{
+	__u8 *data;
+	__u8 bat_report[BATTERY_REPORT_LEN];
+	__u32 key = 0;
+	struct poll_state *st;
+
+	if (hctx->size != BATTERY_REPORT_LEN)
+		return 0;
+
+	data = hid_bpf_get_data(hctx, 0, BATTERY_REPORT_LEN);
+	if (!data)
+		return 0;
+
+	if (data[0] != BATTERY_REPORT_ID || data[2] != CHARGING_SIGNAL_MAGIC ||
+	    data[1] > 1)
+		return 0;
+
+	wired_charging = data[1];
+
+	if (has_battery_reading) {
+		bat_report[0] = BATTERY_REPORT_ID;
+		bat_report[1] = last_level;
+		bat_report[2] = wired_charging ? 1 : last_hw_charging;
+		hid_bpf_try_input_report(hctx, HID_INPUT_REPORT,
+					 bat_report, sizeof(bat_report));
+	}
+
+	st = bpf_map_lookup_elem(&poll_map, &key);
+	if (st)
+		bpf_timer_start(&st->timer, INITIAL_POLL_DELAY_NS, 0);
+
+	/* Consume the synthetic signal; never forward Report ID 0xF2 to USB */
+	return BATTERY_REPORT_LEN;
+}
+
 HID_BPF_OPS(hitscan_hyperlight) = {
 	.hid_rdesc_fixup = (void *)hitscan_fix_rdesc,
 	.hid_device_event = (void *)hitscan_device_event,
+	.hid_hw_output_report = (void *)hitscan_hw_output_report,
 };
 
 static __u8 rdesc_buf[HID_MAX_DESCRIPTOR_SIZE];
