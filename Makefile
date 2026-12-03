@@ -20,6 +20,7 @@ CFLAGS       := -std=gnu11 -fno-stack-protector -O2 -target bpf -g -Wall -Werror
                 -fms-extensions -Wno-microsoft-anon-tag \
                 -D__$(ARCH)__ $(EXTRA_INC) -I$(BUILD) -Ibpf
 
+PREFIX       ?= /usr
 MODPROBE_DST := /etc/modprobe.d/hitscan-hyperlight.conf
 
 all: $(OBJ)
@@ -66,6 +67,19 @@ install: $(OBJ)
 	@echo "Installed $(NAME).bpf.o."
 	@echo "Re-plug the mouse/dongle or run: sudo udevadm trigger -c add -s hid"
 
+# Staged installation for distro packages (e.g. Arch PKGBUILD).
+install-package: $(OBJ)
+	install -Dm644 $(OBJ) "$(DESTDIR)$(PREFIX)/lib/firmware/hid/bpf/$(NAME).bpf.o"
+	install -Dm644 udev/82-hid-bpf-hitscan-hyperlight.rules \
+		"$(DESTDIR)$(PREFIX)/lib/udev/rules.d/82-hid-bpf-hitscan-hyperlight.rules"
+	install -Dm644 README.md \
+		"$(DESTDIR)$(PREFIX)/share/doc/hitscan-hyperlight-hid-bpf/README.md"
+	install -Dm644 modprobe/hitscan-hyperlight.conf \
+		"$(DESTDIR)$(PREFIX)/share/doc/hitscan-hyperlight-hid-bpf/hitscan-hyperlight.conf"
+
+arch-pkg: $(OBJ)
+	./arch/build-pkg.sh
+
 # Optional: force usbhid to always poll the interrupt IN endpoint even on
 # headless systems where no Wayland/X11 compositor opens the evdev node.
 install-headless-quirk:
@@ -80,4 +94,4 @@ uninstall:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test install install-headless-quirk uninstall clean
+.PHONY: all test install install-package arch-pkg install-headless-quirk uninstall clean

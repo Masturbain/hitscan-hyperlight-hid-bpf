@@ -1,0 +1,38 @@
+_modaliases=(
+	"hid:b0003g0001v00003770p00000100"
+	"hid:b0003g0001v00003770p00000200"
+)
+
+_detach_devices() {
+	local dev
+	for dev in /sys/bus/hid/devices/0003:3770:0100.* /sys/bus/hid/devices/0003:3770:0200.*; do
+		[ -e "$dev" ] || continue
+		/usr/bin/udev-hid-bpf remove "$dev" >/dev/null 2>&1 || true
+	done
+}
+
+_trigger_devices() {
+	local m
+	for m in "${_modaliases[@]}"; do
+		udevadm trigger -c add -s hid --property-match="MODALIAS=$m" >/dev/null 2>&1 || true
+	done
+}
+
+post_install() {
+	udevadm control --reload >/dev/null 2>&1 || true
+	_trigger_devices
+}
+
+post_upgrade() {
+	_detach_devices
+	udevadm control --reload >/dev/null 2>&1 || true
+	_trigger_devices
+}
+
+pre_remove() {
+	_detach_devices
+}
+
+post_remove() {
+	udevadm control --reload >/dev/null 2>&1 || true
+}

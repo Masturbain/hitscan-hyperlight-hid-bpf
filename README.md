@@ -58,7 +58,30 @@ The BPF program (`bpf/0010-Hitscan__Hyperlight.bpf.c`) operates in three stages:
 - [`udev-hid-bpf`](https://gitlab.freedesktop.org/libevdev/udev-hid-bpf)
 - Build dependencies: `clang`, `bpftool` (or `llvm-strip`), `libbpf` headers
 
-## Building & Installing
+## Arch Linux Installation
+
+### Prebuilt Package (Recommended)
+
+Download and install the `.pkg.tar.zst` package from the
+[latest GitHub Release](https://github.com/Masturbain/hitscan-hyperlight-hid-bpf/releases/latest):
+
+```sh
+sudo pacman -U https://github.com/Masturbain/hitscan-hyperlight-hid-bpf/releases/latest/download/hitscan-hyperlight-hid-bpf-0.1.0-1-any.pkg.tar.zst
+```
+
+Pacman automatically installs `udev-hid-bpf` if needed, installs the BPF object
+and udev rule, reloads udev, and attaches the driver to any already-connected
+Hitscan Hyperlight (cable or wireless receiver). Uninstalling with
+`sudo pacman -R hitscan-hyperlight-hid-bpf` cleanly detaches the BPF program.
+
+### Build from Source (`PKGBUILD`)
+
+```sh
+cd arch
+makepkg -si
+```
+
+## Building & Installing (Other Distros)
 
 ```sh
 make

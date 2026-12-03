@@ -1,5 +1,8 @@
 build/
 *.bpf.o
+*.pkg.tar.zst
+arch/pkg/
+arch/src/
 vmlinux.h
 __pycache__/
 *.pyc

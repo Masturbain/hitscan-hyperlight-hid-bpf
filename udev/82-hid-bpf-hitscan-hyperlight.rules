@@ -1,0 +1,13 @@
+# Hitscan Hyperlight HID-BPF battery driver
+ACTION!="add|remove", GOTO="hitscan_hid_bpf_end"
+SUBSYSTEM!="hid", GOTO="hitscan_hid_bpf_end"
+
+# Wired / cable mode (3770:0100)
+ACTION=="add", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000100", RUN{program}+="/usr/bin/udev-hid-bpf add $sys$devpath /usr/lib/firmware/hid/bpf/0010-Hitscan__Hyperlight.bpf.o"
+ACTION=="remove", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000100", RUN{program}+="/usr/bin/udev-hid-bpf remove $sys$devpath"
+
+# 2.4 GHz wireless receiver (3770:0200)
+ACTION=="add", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000200", RUN{program}+="/usr/bin/udev-hid-bpf add $sys$devpath /usr/lib/firmware/hid/bpf/0010-Hitscan__Hyperlight.bpf.o"
+ACTION=="remove", ENV{MODALIAS}=="hid:b0003g0001v00003770p00000200", RUN{program}+="/usr/bin/udev-hid-bpf remove $sys$devpath"
+
+LABEL="hitscan_hid_bpf_end"

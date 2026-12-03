@@ -1,0 +1,25 @@
+# Maintainer: Masturbain <125772723+Masturbain@users.noreply.github.com>
+
+pkgname=hitscan-hyperlight-hid-bpf
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="HID-BPF battery driver for the Hitscan Hyperlight gaming mouse"
+arch=('any')
+url="https://github.com/Masturbain/hitscan-hyperlight-hid-bpf"
+license=('GPL-2.0-only')
+depends=('udev-hid-bpf')
+optdepends=('upower: battery reporting in desktop environments')
+makedepends=('clang' 'bpf' 'libbpf' 'llvm')
+install="${pkgname}.install"
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+	cd "${srcdir}/${pkgname}-${pkgver}"
+	make
+}
+
+package() {
+	cd "${srcdir}/${pkgname}-${pkgver}"
+	make DESTDIR="${pkgdir}" PREFIX=/usr install-package
+}
