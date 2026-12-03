@@ -37,13 +37,13 @@ jobs:
 
       - name: Obtain vmlinux.h
         run: |
-          mkdir -p build
           if [ -r /sys/kernel/btf/vmlinux ] && command -v bpftool >/dev/null 2>&1; then
-            bpftool btf dump file /sys/kernel/btf/vmlinux format c > build/vmlinux.h
+            bpftool btf dump file /sys/kernel/btf/vmlinux format c > /tmp/vmlinux.h || true
           fi
-          if ! grep -q "struct hid_bpf_ops" build/vmlinux.h 2>/dev/null; then
+          if ! grep -q "struct hid_bpf_ops" /tmp/vmlinux.h 2>/dev/null; then
             echo "Fetching udev-hid-bpf vmlinux.h (runner kernel lacks struct hid_bpf_ops)"
-            curl -fsSL "https://gitlab.freedesktop.org/libevdev/udev-hid-bpf/-/raw/main/src/bpf/vmlinux.h" -o build/vmlinux.h
+            curl -fsSL "https://gitlab.freedesktop.org/libevdev/udev-hid-bpf/-/raw/main/src/bpf/vmlinux.h" -o /tmp/vmlinux.h \
+              || curl -fsSL "https://raw.githubusercontent.com/icecream95/udev-hid-bpf/main/src/bpf/vmlinux.h" -o /tmp/vmlinux.h
           fi
 
       - name: Build BPF object and Arch Linux package
@@ -51,7 +51,7 @@ jobs:
           PKGVER: ${{ steps.meta.outputs.pkgver }}
           PKGREL: "1"
         run: |
-          make VMLINUX_H=build/vmlinux.h all
+          make VMLINUX_H=/tmp/vmlinux.h all
           python3 tools/verify_driver.py build/0010-Hitscan__Hyperlight.bpf.o
           ./arch/build-pkg.sh
           (cd build && sha256sum \
