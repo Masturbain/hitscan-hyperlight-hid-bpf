@@ -1,0 +1,70 @@
+name: Build & Publish Arch Linux Package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach assets to (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-arch-package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm libbpf-dev zstd libarchive-tools linux-tools-common linux-tools-generic
+
+      - name: Determine package version
+        id: meta
+        run: |
+          TAG="${{ github.event.release.tag_name || inputs.tag }}"
+          PKGVER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "pkgver=${PKGVER}" >> "$GITHUB_OUTPUT"
+
+      - name: Obtain vmlinux.h
+        run: |
+          mkdir -p build
+          if [ -r /sys/kernel/btf/vmlinux ] && command -v bpftool >/dev/null 2>&1; then
+            bpftool btf dump file /sys/kernel/btf/vmlinux format c > build/vmlinux.h
+          fi
+          if ! grep -q "struct hid_bpf_ops" build/vmlinux.h 2>/dev/null; then
+            echo "Fetching udev-hid-bpf vmlinux.h (runner kernel lacks struct hid_bpf_ops)"
+            curl -fsSL "https://gitlab.freedesktop.org/libevdev/udev-hid-bpf/-/raw/main/src/bpf/vmlinux.h" -o build/vmlinux.h
+          fi
+
+      - name: Build BPF object and Arch Linux package
+        env:
+          PKGVER: ${{ steps.meta.outputs.pkgver }}
+          PKGREL: "1"
+        run: |
+          make VMLINUX_H=build/vmlinux.h all
+          python3 tools/verify_driver.py build/0010-Hitscan__Hyperlight.bpf.o
+          ./arch/build-pkg.sh
+          (cd build && sha256sum \
+            "hitscan-hyperlight-hid-bpf-${PKGVER}-${PKGREL}-any.pkg.tar.zst" \
+            "0010-Hitscan__Hyperlight.bpf.o" > SHA256SUMS)
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PKGVER: ${{ steps.meta.outputs.pkgver }}
+        run: |
+          gh release upload "$TAG" --clobber \
+            "build/hitscan-hyperlight-hid-bpf-${PKGVER}-1-any.pkg.tar.zst" \
+            "build/0010-Hitscan__Hyperlight.bpf.o" \
+            "build/SHA256SUMS"
